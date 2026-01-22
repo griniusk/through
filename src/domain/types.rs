@@ -60,6 +60,29 @@ impl ReflectionKind {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum ReflectionSignal {
+    Some,
+    None,
+}
+
+impl ReflectionSignal {
+    pub fn to_db(&self) -> &'static str {
+        match self {
+            ReflectionSignal::Some => "some",
+            ReflectionSignal::None => "none",
+        }
+    }
+
+    pub fn from_db(s: &str) -> Self {
+        match s {
+            "none" => ReflectionSignal::None,
+            _ => ReflectionSignal::Some,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum NotificationKind {
     DailyPrimer,

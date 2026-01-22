@@ -24,6 +24,7 @@ pub fn router(db: PgPool) -> Router {
         .route("/chapters/{id}/stances", post(add_stances))
         .route("/chapters/{id}/commit", post(commit_chapter))
         .route("/chapters/{id}/end", post(end_chapter))
+        .route("/chapters/{id}/close", post(close_chapter))
         .with_state(ChaptersState { db })
 }
 
@@ -219,6 +220,7 @@ async fn end_chapter(
             false,
             Some(&note),
             None,
+            None,
         )
         .await?;
     }
@@ -372,6 +374,27 @@ struct ChapterWithDetailsResp {
     stances: Vec<StanceResp>,
     reflections: Vec<ReflectionResp>,
     summary: Option<String>,
+}
+
+async fn close_chapter(
+    State(st): State<ChaptersState>,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<serde_json::Value>> {
+    tracing::info!(chapter_id = %id, "POST /chapters/{id}/close - Closing chapter");
+    
+    let chapter = chapters_repo::get_chapter(&st.db, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+
+    if chapter.state == ChapterState::Ended {
+        return Err(AppError::BadRequest("chapter already ended".into()));
+    }
+
+    chapters_repo::end_chapter(&st.db, id).await?;
+    scheduling::cancel_chapter_notifications(&st.db, id).await?;
+
+    tracing::info!(chapter_id = %id, "Chapter closed successfully");
+    Ok(Json(serde_json::json!({ "ok": true })))
 }
 
 fn chapter_to_resp(chapter: &crate::domain::models::LensChapter) -> ChapterResp {

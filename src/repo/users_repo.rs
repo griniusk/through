@@ -44,3 +44,28 @@ pub async fn get_user(db: &PgPool, id: Uuid) -> AppResult<Option<User>> {
     
     Ok(row.map(|(id, created_at)| User { id, created_at }))
 }
+
+pub async fn set_seek_eligible(db: &PgPool, user_id: Uuid, eligible: bool) -> AppResult<()> {
+    tracing::info!(user_id = %user_id, eligible, "Setting seek eligibility");
+    
+    sqlx::query(
+        "UPDATE users SET seek_eligible = $2 WHERE id = $1"
+    )
+    .bind(user_id)
+    .bind(eligible)
+    .execute(db)
+    .await?;
+
+    Ok(())
+}
+
+pub async fn is_seek_eligible(db: &PgPool, user_id: Uuid) -> AppResult<bool> {
+    let eligible: bool = sqlx::query_scalar(
+        "SELECT seek_eligible FROM users WHERE id = $1"
+    )
+    .bind(user_id)
+    .fetch_one(db)
+    .await?;
+
+    Ok(eligible)
+}

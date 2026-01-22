@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::types::{ChapterState, NotificationKind, ReflectionKind};
+use super::types::{ChapterState, NotificationKind, ReflectionKind, ReflectionSignal};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct User {
@@ -52,6 +52,7 @@ pub struct Reflection {
     pub tested: bool,
     pub note: Option<String>,
     pub tags: Option<Vec<String>>,
+    pub signal: Option<ReflectionSignal>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -65,6 +66,26 @@ pub struct Notification {
     pub status: String,
     pub payload: serde_json::Value,
     pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Manifesto {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub text: String,
+    pub lines: Vec<String>,
+    pub generated_at: DateTime<Utc>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Seek {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub text: String,
+    pub status: String,
+    pub created_at: DateTime<Utc>,
+    pub consumed_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

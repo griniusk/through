@@ -1,7 +1,15 @@
 [package]
-name = "through-backend"
+name = "through"
 version = "0.1.0"
 edition = "2024"
+
+[lib]
+name = "through"
+path = "src/lib.rs"
+
+[[bin]]
+name = "through"
+path = "src/main.rs"
 
 [dependencies]
 axum = { version = "0.8", features = ["macros"] }
@@ -27,3 +35,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 tracing-appender = "0.2"
 rand = "0.8"
 once_cell = "1.19"
+
+[dev-dependencies]
+axum-test = "18.7"

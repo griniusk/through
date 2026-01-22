@@ -6,3 +6,6 @@ pub mod users;
 pub mod narratives;
 pub mod reflections;
 pub mod notifications;
+pub mod home;
+pub mod seek;
+pub mod past_chapters;

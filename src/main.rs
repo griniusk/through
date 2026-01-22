@@ -1,17 +1,8 @@
-mod app;
-mod config;
-mod db;
-mod domain;
-mod error;
-mod llm;
-mod models;
-mod repo;
-mod routes;
-mod services;
-
 use std::net::SocketAddr;
 use dotenvy::dotenv;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
+
+use through::{app, db, services};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
