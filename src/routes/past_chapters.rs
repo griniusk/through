@@ -1,9 +1,10 @@
-use axum::{extract::{Query, State}, routing::get, Json, Router};
-use serde::{Deserialize, Serialize};
+use axum::{extract::State, routing::get, Json, Router};
+use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    auth::middleware::AuthUser,
     domain::types::ChapterState,
     error::AppResult,
     repo::chapters_repo,
@@ -20,10 +21,6 @@ pub fn router(db: PgPool) -> Router {
         .with_state(PastChaptersState { db })
 }
 
-#[derive(Debug, Deserialize)]
-struct PastChaptersQuery {
-    user_id: Uuid,
-}
 
 #[derive(Debug, Serialize)]
 struct PastChapterResp {
@@ -37,13 +34,13 @@ struct PastChapterResp {
 
 async fn get_past_chapters(
     State(st): State<PastChaptersState>,
-    Query(query): Query<PastChaptersQuery>,
+    auth_user: AuthUser,
 ) -> AppResult<Json<Vec<PastChapterResp>>> {
-    tracing::info!(user_id = %query.user_id, "GET /past-chapters - Fetching past chapters");
+    tracing::info!(user_id = %auth_user.user_id, "GET /past-chapters - Fetching past chapters");
     
     let chapters = chapters_repo::list_chapters_by_state(
         &st.db,
-        query.user_id,
+        auth_user.user_id,
         &ChapterState::Ended,
     )
     .await?;

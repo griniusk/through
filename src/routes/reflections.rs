@@ -4,6 +4,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    auth::middleware::AuthUser,
     domain::types::{ReflectionKind, ReflectionSignal},
     error::{AppError, AppResult},
     repo::{chapters_repo, reflections_repo, users_repo},
@@ -30,11 +31,13 @@ struct AddReflectionReq {
 
 async fn add_reflection(
     State(st): State<ReflectionsState>,
+    auth_user: AuthUser,
     Path(id): Path<Uuid>,
     Json(req): Json<AddReflectionReq>,
 ) -> AppResult<Json<serde_json::Value>> {
     tracing::info!(
-        chapter_id = %id, 
+        chapter_id = %id,
+        user_id = %auth_user.user_id,
         kind = %req.kind, 
         tested = req.tested,
         signal = ?req.signal,
@@ -44,6 +47,10 @@ async fn add_reflection(
     let chapter = chapters_repo::get_chapter(&st.db, id)
         .await?
         .ok_or(AppError::NotFound)?;
+
+    if chapter.user_id != auth_user.user_id {
+        return Err(AppError::NotFound);
+    }
 
     let kind = match req.kind.as_str() {
         "daily" => ReflectionKind::Daily,

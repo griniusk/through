@@ -1,2 +1,2 @@
 // Placeholder for LLM integration endpoints later.
-// e.g. /ideas/:id/narratives:generate, /blocks/:id/stances:generate, /blocks/:id/seek
+// e.g. /lenses/:id/narratives:generate, /chapters/:id/stances:generate, /chapters/:id/seek

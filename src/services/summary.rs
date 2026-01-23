@@ -17,7 +17,7 @@ pub async fn generate_and_save_summary(
         r#"
         SELECT lc.user_id, lc.narrative, l.raw_text
         FROM lens_chapters lc
-        LEFT JOIN lenses l ON l.id = lc.lens_id
+        LEFT JOIN lenses l ON l.id = lc.id
         WHERE lc.id = $1
         "#
     )

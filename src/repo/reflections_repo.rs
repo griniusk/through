@@ -27,7 +27,7 @@ pub async fn create_reflection(
     let id: Uuid = sqlx::query_scalar(
         r#"
         INSERT INTO reflections (chapter_id, kind, tested, note, tags, signal)
-        VALUES ($1, $2, $3, $4, $5, $6)
+        VALUES ($1, $2, $3, $4, $5, $6::reflection_signal)
         RETURNING id
         "#
     )

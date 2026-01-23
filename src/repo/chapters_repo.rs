@@ -219,7 +219,7 @@ pub async fn update_chapter_state(
     sqlx::query(
         r#"
         UPDATE lens_chapters
-        SET state = $2::chapter_state,
+        SET state = $2::block_state,
             committed_at = COALESCE($3, committed_at),
             starts_at = COALESCE($4, starts_at),
             ends_at = COALESCE($5, ends_at)
@@ -296,7 +296,7 @@ pub async fn end_chapter(db: &PgPool, chapter_id: Uuid) -> AppResult<()> {
     sqlx::query(
         r#"
         UPDATE lens_chapters
-        SET state = 'ended'::chapter_state, ends_at = now()
+        SET state = 'ended'::block_state, ends_at = now()
         WHERE id = $1
         "#
     )

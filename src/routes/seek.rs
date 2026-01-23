@@ -3,6 +3,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    auth::middleware::AuthUser,
     error::{AppError, AppResult},
     repo::{seeks_repo, users_repo},
 };
@@ -21,12 +22,17 @@ pub fn router(db: PgPool) -> Router {
 
 async fn open_seek(
     State(st): State<SeekState>,
+    auth_user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<serde_json::Value>> {
-    tracing::info!(seek_id = %id, "POST /seek/{id}/open - Opening seek");
+    tracing::info!(seek_id = %id, user_id = %auth_user.user_id, "POST /seek/{id}/open - Opening seek");
     
     let seek = seeks_repo::get_seek_by_id(&st.db, id).await?
         .ok_or(AppError::NotFound)?;
+    
+    if seek.user_id != auth_user.user_id {
+        return Err(AppError::NotFound);
+    }
     
     if seek.status != "pending" {
         return Err(AppError::BadRequest("seek already consumed".into()));
@@ -42,12 +48,17 @@ async fn open_seek(
 
 async fn ignore_seek(
     State(st): State<SeekState>,
+    auth_user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<serde_json::Value>> {
-    tracing::info!(seek_id = %id, "POST /seek/{id}/ignore - Ignoring seek");
+    tracing::info!(seek_id = %id, user_id = %auth_user.user_id, "POST /seek/{id}/ignore - Ignoring seek");
     
     let seek = seeks_repo::get_seek_by_id(&st.db, id).await?
         .ok_or(AppError::NotFound)?;
+    
+    if seek.user_id != auth_user.user_id {
+        return Err(AppError::NotFound);
+    }
     
     if seek.status != "pending" {
         return Err(AppError::BadRequest("seek already consumed".into()));

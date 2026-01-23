@@ -1,7 +1,144 @@
 # Through API Contract
 
 ## Overview
-This document describes the final API contract for the Through backend after implementing the state-based Seek workflow and unified Home endpoint.
+This document describes the final API contract for the Through backend after implementing user authentication and the state-based Seek workflow.
+
+---
+
+## Authentication
+
+All endpoints except `/health`, `/auth/signup`, and `/auth/login` require authentication via JWT bearer token in the `Authorization` header.
+
+**Header Format**:
+```
+Authorization: Bearer <access_token>
+```
+
+### POST /auth/signup
+**Description**: Register a new user with email and password.
+
+**Request Body**:
+```json
+{
+  "email": "user@example.com",
+  "password": "password123"
+}
+```
+
+**Response** (200 OK):
+```json
+{
+  "access_token": "jwt_access_token",
+  "refresh_token": "jwt_refresh_token",
+  "user": {
+    "id": "uuid",
+    "email": "user@example.com",
+    "created_at": "ISO8601 timestamp"
+  }
+}
+```
+
+**Constraints**:
+- Email must be valid format
+- Password must be at least 8 characters
+- Email must be unique (returns 400 if already exists)
+
+---
+
+### POST /auth/login
+**Description**: Authenticate with email and password.
+
+**Request Body**:
+```json
+{
+  "email": "user@example.com",
+  "password": "password123"
+}
+```
+
+**Response** (200 OK):
+```json
+{
+  "access_token": "jwt_access_token",
+  "refresh_token": "jwt_refresh_token",
+  "user": {
+    "id": "uuid",
+    "email": "user@example.com",
+    "created_at": "ISO8601 timestamp"
+  }
+}
+```
+
+**Errors**:
+- 401 Unauthorized: Invalid credentials
+
+---
+
+### POST /auth/refresh
+**Description**: Exchange refresh token for a new access token.
+
+**Request Body**:
+```json
+{
+  "refresh_token": "jwt_refresh_token"
+}
+```
+
+**Response** (200 OK):
+```json
+{
+  "access_token": "new_jwt_access_token"
+}
+```
+
+**Errors**:
+- 401 Unauthorized: Invalid, expired, or revoked refresh token
+
+---
+
+### POST /auth/logout
+**Description**: Revoke a refresh token (requires authentication).
+
+**Headers**:
+```
+Authorization: Bearer <access_token>
+```
+
+**Request Body**:
+```json
+{
+  "refresh_token": "jwt_refresh_token"
+}
+```
+
+**Response** (200 OK):
+```json
+{
+  "ok": true
+}
+```
+
+---
+
+### GET /auth/me
+**Description**: Get current authenticated user information.
+
+**Headers**:
+```
+Authorization: Bearer <access_token>
+```
+
+**Response** (200 OK):
+```json
+{
+  "id": "uuid",
+  "email": "user@example.com",
+  "created_at": "ISO8601 timestamp"
+}
+```
+
+**Errors**:
+- 401 Unauthorized: Missing or invalid token
 
 ---
 
@@ -10,8 +147,7 @@ This document describes the final API contract for the Through backend after imp
 ### GET /home
 **Description**: Single unified home screen endpoint that returns current manifesto, active chapters, seek card (if eligible), and past chapters availability.
 
-**Query Parameters**:
-- `user_id` (UUID, required): User identifier
+**Authentication**: Required (Bearer token)
 
 **Response**:
 ```json
@@ -49,10 +185,11 @@ This document describes the final API contract for the Through backend after imp
 ### POST /lenses
 **Description**: Create a new lens from user input and generate 3 narrative options.
 
+**Authentication**: Required (Bearer token)
+
 **Request Body**:
 ```json
 {
-  "user_id": "uuid",
   "raw_text": "User's lens input text",
   "source": "optional source identifier"
 }
@@ -81,10 +218,11 @@ This document describes the final API contract for the Through backend after imp
 ### POST /chapters
 **Description**: Create a draft chapter from a selected narrative option.
 
+**Authentication**: Required (Bearer token)
+
 **Request Body**:
 ```json
 {
-  "user_id": "uuid",
   "narrative_option_id": "uuid",
   "duration_days": 14
 }
@@ -241,10 +379,9 @@ This document describes the final API contract for the Through backend after imp
 ---
 
 ### GET /past-chapters
-**Description**: Retrieve all ended chapters for a user.
+**Description**: Retrieve all ended chapters for the authenticated user.
 
-**Query Parameters**:
-- `user_id` (UUID, required): User identifier
+**Authentication**: Required (Bearer token)
 
 **Response**:
 ```json
@@ -321,6 +458,18 @@ This document describes the final API contract for the Through backend after imp
 
 ### New Tables
 
+#### `refresh_sessions`
+```sql
+CREATE TABLE refresh_sessions (
+    id UUID PRIMARY KEY,
+    user_id UUID REFERENCES users(id),
+    refresh_token_hash TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    revoked_at TIMESTAMPTZ NULL
+);
+```
+
 #### `manifestos`
 ```sql
 CREATE TABLE manifestos (
@@ -348,6 +497,8 @@ CREATE TABLE seeks (
 ### Modified Tables
 
 #### `users`
+- Added: `email TEXT UNIQUE` (for authentication)
+- Added: `password_hash TEXT` (Argon2 hashed passwords)
 - Added: `seek_eligible BOOLEAN NOT NULL DEFAULT false`
 
 #### `reflections`
@@ -361,6 +512,11 @@ CREATE TYPE reflection_signal AS ENUM ('some', 'none');
 ---
 
 ## Migration Path
+
+### Migration File: `0008_add_user_authentication.sql`
+- Adds `email` and `password_hash` columns to `users` table
+- Creates `refresh_sessions` table for managing refresh tokens
+- Adds necessary indexes for email lookups and session management
 
 ### Migration File: `0007_add_reflection_signal_and_seek.sql`
 - Creates `reflection_signal` enum
@@ -441,8 +597,14 @@ CREATE TYPE reflection_signal AS ENUM ('some', 'none');
 
 ## Client Integration Guide
 
+### Authentication Flow
+1. **New User** → POST `/auth/signup` → Store `access_token` and `refresh_token`
+2. **Returning User** → POST `/auth/login` → Store `access_token` and `refresh_token`
+3. **Token Expired** → POST `/auth/refresh` with `refresh_token` → Update `access_token`
+4. **Logout** → POST `/auth/logout` with `refresh_token` → Clear stored tokens
+
 ### Typical Flow
-1. **App Launch** → GET `/home?user_id={id}`
+1. **App Launch** → GET `/home` (with Bearer token)
 2. **Add Lens** → POST `/lenses` → POST `/chapters` → POST `/chapters/{id}/stances` → POST `/chapters/{id}/commit` → GET `/home`
 3. **Daily Reflection** → POST `/chapters/{id}/reflections` (with signal) → GET `/home`
 4. **Seek Appears** → User sees seek card on Home
@@ -451,15 +613,37 @@ CREATE TYPE reflection_signal AS ENUM ('some', 'none');
 7. **View Past** → GET `/past-chapters?user_id={id}`
 
 ### Key Principles
+- All requests (except signup/login) require Bearer token authentication
+- Store access and refresh tokens securely on the client
+- Refresh access token when it expires (typically 1 hour)
 - Always return to Home after actions
 - Home is the source of truth for current state
 - Seek is ephemeral and state-gated
 - Manifesto is always fresh (regenerated)
 - No client-side state management for seek eligibility
+- User data is automatically scoped by JWT user_id
 
 ---
 
 ## Version
-- API Version: 1.0
-- Migration Version: 0007
-- Last Updated: 2026-01-22
+- API Version: 2.0 (with authentication)
+- Migration Version: 0008
+- Last Updated: 2026-01-23
+
+## Security
+
+### Password Storage
+- Passwords are hashed using Argon2 (industry standard)
+- Password hashes are never returned in API responses
+- Minimum password length: 8 characters
+
+### JWT Tokens
+- Access tokens expire after 1 hour (configurable via `JWT_ACCESS_TOKEN_EXPIRY_SECS`)
+- Refresh tokens expire after 30 days (configurable via `JWT_REFRESH_TOKEN_EXPIRY_SECS`)
+- Refresh tokens are stored as hashes in the database
+- Tokens can be revoked via logout endpoint
+
+### Authorization
+- All user data is automatically scoped to the authenticated user
+- Users cannot access other users' data
+- 404 errors are returned for unauthorized resource access (prevents information leakage)

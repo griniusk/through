@@ -1,9 +1,10 @@
-use axum::{extract::{Query, State}, routing::get, Json, Router};
-use serde::{Deserialize, Serialize};
+use axum::{extract::State, routing::get, Json, Router};
+use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    auth::middleware::AuthUser,
     config::OPENAI_CONFIG,
     domain::types::ChapterState,
     error::AppResult,
@@ -23,10 +24,6 @@ pub fn router(db: PgPool) -> Router {
         .with_state(HomeState { db })
 }
 
-#[derive(Debug, Deserialize)]
-struct HomeQuery {
-    user_id: Uuid,
-}
 
 #[derive(Debug, Serialize)]
 struct HomeResp {
@@ -58,13 +55,13 @@ struct SeekCardResp {
 
 async fn get_home(
     State(st): State<HomeState>,
-    Query(query): Query<HomeQuery>,
+    auth_user: AuthUser,
 ) -> AppResult<Json<HomeResp>> {
-    tracing::info!(user_id = %query.user_id, "GET /home - Fetching home screen");
+    tracing::info!(user_id = %auth_user.user_id, "GET /home - Fetching home screen");
     
     let active_chapters = chapters_repo::list_chapters_by_state(
         &st.db,
-        query.user_id,
+        auth_user.user_id,
         &ChapterState::Active,
     )
     .await?;
@@ -88,7 +85,7 @@ async fn get_home(
         let (manifesto_text, manifesto_lines) = if OPENAI_CONFIG.is_configured() {
             match LLMService::new() {
                 Ok(service) => {
-                    match service.generate_manifesto(manifesto_inputs.clone(), Some(query.user_id)).await {
+                    match service.generate_manifesto(manifesto_inputs.clone(), Some(auth_user.user_id)).await {
                         Ok(response) => {
                             (response.manifesto.text, response.manifesto.lines)
                         }
@@ -112,7 +109,7 @@ async fn get_home(
 
         manifestos_repo::save_manifesto(
             &st.db,
-            query.user_id,
+            auth_user.user_id,
             &manifesto_text,
             &manifesto_lines,
         )
@@ -140,11 +137,11 @@ async fn get_home(
         resp
     };
 
-    let seek_eligible = users_repo::is_seek_eligible(&st.db, query.user_id).await?;
+    let seek_eligible = users_repo::is_seek_eligible(&st.db, auth_user.user_id).await?;
     let mut seek_card = None;
     
     if seek_eligible {
-        let pending_seek = seeks_repo::get_pending_seek(&st.db, query.user_id).await?;
+        let pending_seek = seeks_repo::get_pending_seek(&st.db, auth_user.user_id).await?;
         
         if let Some(seek) = pending_seek {
             seek_card = Some(SeekCardResp {
@@ -153,7 +150,7 @@ async fn get_home(
             });
         } else {
             let seek_text = "What if you explored something completely different?";
-            let seek_id = seeks_repo::create_seek(&st.db, query.user_id, seek_text).await?;
+            let seek_id = seeks_repo::create_seek(&st.db, auth_user.user_id, seek_text).await?;
             
             seek_card = Some(SeekCardResp {
                 id: seek_id,
@@ -164,7 +161,7 @@ async fn get_home(
 
     let past_chapters = chapters_repo::list_chapters_by_state(
         &st.db,
-        query.user_id,
+        auth_user.user_id,
         &ChapterState::Ended,
     )
     .await?;

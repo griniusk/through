@@ -8,6 +8,8 @@ pub enum AppError {
     NotFound,
     #[error("bad request: {0}")]
     BadRequest(String),
+    #[error("unauthorized: {0}")]
+    Unauthorized(String),
     #[error("db error: {0}")]
     Db(#[from] sqlx::Error),
     #[error("internal error: {0}")]
@@ -24,6 +26,7 @@ impl IntoResponse for AppError {
         let (status, msg) = match &self {
             AppError::NotFound => (StatusCode::NOT_FOUND, self.to_string()),
             AppError::BadRequest(_) => (StatusCode::BAD_REQUEST, self.to_string()),
+            AppError::Unauthorized(_) => (StatusCode::UNAUTHORIZED, self.to_string()),
             AppError::Db(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("db error: {e}")),
             AppError::Internal(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("internal error: {e}")),
         };

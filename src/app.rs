@@ -7,6 +7,7 @@ use crate::routes;
 pub fn build_router(db: PgPool) -> Router {
     Router::new()
         .merge(routes::health::router())
+        .merge(routes::auth::router(db.clone()))
         .merge(routes::home::router(db.clone()))
         .merge(routes::users::router(db.clone()))
         .merge(routes::lenses::router(db.clone()))

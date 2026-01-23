@@ -75,7 +75,7 @@ pub async fn schedule_chapter_notifications(
 
             sqlx::query(
                 r#"
-                INSERT INTO notifications (user_id, lens_block_id, kind, due_at, status, payload)
+                INSERT INTO notifications (user_id, lens_chapter_id, kind, due_at, status, payload)
                 VALUES ($1, $2, $3, $4, 'pending', $5)
                 "#
             )
@@ -96,7 +96,7 @@ pub async fn schedule_chapter_notifications(
 
             sqlx::query(
                 r#"
-                INSERT INTO notifications (user_id, lens_block_id, kind, due_at, status, payload)
+                INSERT INTO notifications (user_id, lens_chapter_id, kind, due_at, status, payload)
                 VALUES ($1, $2, $3, $4, 'pending', $5)
                 "#
             )
@@ -113,14 +113,14 @@ pub async fn schedule_chapter_notifications(
     }
 
     let end_evening = end_date.and_time(NaiveTime::from_hms_opt(20, 30, 0).unwrap()).and_utc();
-    let end_block_payload = serde_json::json!({
-        "type": "end_block_prompt",
+    let end_chapter_payload = serde_json::json!({
+        "type": "end_chapter_prompt",
         "prompt": "Your lens journey has ended. Time to reflect on what you learned.",
     });
 
     sqlx::query(
         r#"
-        INSERT INTO notifications (user_id, lens_block_id, kind, due_at, status, payload)
+        INSERT INTO notifications (user_id, lens_chapter_id, kind, due_at, status, payload)
         VALUES ($1, $2, $3, $4, 'pending', $5)
         "#
     )
@@ -128,7 +128,7 @@ pub async fn schedule_chapter_notifications(
     .bind(chapter_id)
     .bind(NotificationKind::EndChapterPrompt.to_db())
     .bind(end_evening)
-    .bind(end_block_payload)
+    .bind(end_chapter_payload)
     .execute(db)
     .await?;
 

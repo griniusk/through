@@ -5,6 +5,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    auth::middleware::AuthUser,
     domain::types::ChapterState,
     error::{AppError, AppResult},
     repo::{chapters_repo, lenses_repo, reflections_repo},
@@ -30,7 +31,6 @@ pub fn router(db: PgPool) -> Router {
 
 #[derive(Debug, Deserialize)]
 struct CreateChapterReq {
-    user_id: Uuid,
     narrative_option_id: Uuid,
     duration_days: i32,
 }
@@ -49,9 +49,10 @@ struct ChapterResp {
 
 async fn create_chapter(
     State(st): State<ChaptersState>,
+    auth_user: AuthUser,
     Json(req): Json<CreateChapterReq>,
 ) -> AppResult<Json<ChapterResp>> {
-    tracing::info!(user_id = %req.user_id, narrative_id = %req.narrative_option_id, duration = req.duration_days, "POST /blocks - Creating draft block");
+    tracing::info!(user_id = %auth_user.user_id, narrative_id = %req.narrative_option_id, duration = req.duration_days, "POST /chapters - Creating draft chapter");
     
     if req.duration_days <= 0 || req.duration_days > 365 {
         return Err(AppError::BadRequest("duration_days must be 1-365".into()));
@@ -63,7 +64,7 @@ async fn create_chapter(
 
     let chapter_id = chapters_repo::create_chapter(
         &st.db,
-        req.user_id,
+        auth_user.user_id,
         Some(req.narrative_option_id),
         &narrative_option.narrative,
         req.duration_days,
@@ -91,10 +92,11 @@ struct StanceInput {
 
 async fn add_stances(
     State(st): State<ChaptersState>,
+    auth_user: AuthUser,
     Path(id): Path<Uuid>,
     Json(req): Json<AddStancesReq>,
 ) -> AppResult<Json<serde_json::Value>> {
-    tracing::info!(block_id = %id, stance_count = req.stances.len(), "POST /blocks/{id}/stances - Adding stances");
+    tracing::info!(chapter_id = %id, user_id = %auth_user.user_id, stance_count = req.stances.len(), "POST /chapters/{id}/stances - Adding stances");
     
     if req.stances.is_empty() || req.stances.len() > 10 {
         return Err(AppError::BadRequest("stances must be 1-10".into()));
@@ -103,6 +105,10 @@ async fn add_stances(
     let chapter = chapters_repo::get_chapter(&st.db, id)
         .await?
         .ok_or(AppError::NotFound)?;
+
+    if chapter.user_id != auth_user.user_id {
+        return Err(AppError::NotFound);
+    }
 
     if chapter.state != ChapterState::Draft {
         return Err(AppError::BadRequest("can only add stances in draft state".into()));
@@ -126,14 +132,19 @@ struct CommitChapterReq {
 
 async fn commit_chapter(
     State(st): State<ChaptersState>,
+    auth_user: AuthUser,
     Path(id): Path<Uuid>,
     Json(req): Json<CommitChapterReq>,
 ) -> AppResult<Json<ChapterResp>> {
-    tracing::info!(block_id = %id, "POST /blocks/{id}/commit - Committing block to active state");
+    tracing::info!(chapter_id = %id, user_id = %auth_user.user_id, "POST /chapters/{id}/commit - Committing chapter to active state");
     
     let chapter = chapters_repo::get_chapter(&st.db, id)
         .await?
         .ok_or(AppError::NotFound)?;
+
+    if chapter.user_id != auth_user.user_id {
+        return Err(AppError::NotFound);
+    }
 
     if chapter.state != ChapterState::Draft {
         return Err(AppError::BadRequest("can only commit draft chapters".into()));
@@ -152,12 +163,13 @@ async fn commit_chapter(
 
     let starts_at = req.starts_at.unwrap_or_else(Utc::now);
     let ends_at = starts_at + Duration::days(chapter.duration_days as i64);
+    let committed_at = Utc::now();
 
     chapters_repo::update_chapter_state(
         &st.db,
         id,
         &ChapterState::Active,
-        Some(starts_at),
+        Some(committed_at),
         Some(starts_at),
         Some(ends_at),
     )
@@ -195,14 +207,19 @@ struct EndChapterResp {
 
 async fn end_chapter(
     State(st): State<ChaptersState>,
+    auth_user: AuthUser,
     Path(id): Path<Uuid>,
     Json(req): Json<EndChapterReq>,
 ) -> AppResult<Json<EndChapterResp>> {
-    tracing::info!(block_id = %id, has_note = req.note.is_some(), "POST /blocks/{id}/end - Ending block and generating summary");
+    tracing::info!(chapter_id = %id, user_id = %auth_user.user_id, has_note = req.note.is_some(), "POST /chapters/{id}/end - Ending chapter and generating summary");
     
     let chapter = chapters_repo::get_chapter(&st.db, id)
         .await?
         .ok_or(AppError::NotFound)?;
+
+    if chapter.user_id != auth_user.user_id {
+        return Err(AppError::NotFound);
+    }
 
     if chapter.state == ChapterState::Ended {
         return Err(AppError::BadRequest("chapter already ended".into()));
@@ -242,13 +259,18 @@ async fn end_chapter(
 
 async fn get_chapter(
     State(st): State<ChaptersState>,
+    auth_user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<ChapterWithDetailsResp>> {
-    tracing::debug!(block_id = %id, "GET /blocks/{id} - Fetching block details");
+    tracing::debug!(chapter_id = %id, user_id = %auth_user.user_id, "GET /chapters/{id} - Fetching chapter details");
     
     let chapter = chapters_repo::get_chapter(&st.db, id)
         .await?
         .ok_or(AppError::NotFound)?;
+
+    if chapter.user_id != auth_user.user_id {
+        return Err(AppError::NotFound);
+    }
 
     let stances = chapters_repo::get_stances(&st.db, id).await?;
     let reflections = reflections_repo::get_reflections(&st.db, id).await?;
@@ -288,15 +310,15 @@ async fn get_chapter(
 
 #[derive(Debug, Deserialize)]
 struct ListChaptersQuery {
-    user_id: Uuid,
     state: Option<String>,
 }
 
 async fn list_chapters(
     State(st): State<ChaptersState>,
+    auth_user: AuthUser,
     Query(query): Query<ListChaptersQuery>,
 ) -> AppResult<Json<Vec<ChapterResp>>> {
-    tracing::debug!(user_id = %query.user_id, state = ?query.state, "GET /blocks - Listing blocks");
+    tracing::debug!(user_id = %auth_user.user_id, state = ?query.state, "GET /chapters - Listing chapters");
     
     let state = query
         .state
@@ -304,15 +326,11 @@ async fn list_chapters(
         .map(ChapterState::from_db)
         .unwrap_or(ChapterState::Ended);
 
-    let chapters = chapters_repo::list_chapters_by_state(&st.db, query.user_id, &state).await?;
+    let chapters = chapters_repo::list_chapters_by_state(&st.db, auth_user.user_id, &state).await?;
 
     Ok(Json(chapters.into_iter().map(|c| chapter_to_resp(&c)).collect()))
 }
 
-#[derive(Debug, Deserialize)]
-struct ActiveChapterQuery {
-    user_id: Uuid,
-}
 
 #[derive(Debug, Serialize)]
 struct ActiveChapterResp {
@@ -322,11 +340,11 @@ struct ActiveChapterResp {
 
 async fn get_active_chapter(
     State(st): State<ChaptersState>,
-    Query(query): Query<ActiveChapterQuery>,
+    auth_user: AuthUser,
 ) -> AppResult<Json<ActiveChapterResp>> {
-    tracing::debug!(user_id = %query.user_id, "GET /blocks/active - Fetching active block");
+    tracing::debug!(user_id = %auth_user.user_id, "GET /chapters/active - Fetching active chapter");
     
-    let chapter = chapters_repo::get_active_chapter(&st.db, query.user_id).await?;
+    let chapter = chapters_repo::get_active_chapter(&st.db, auth_user.user_id).await?;
 
     if let Some(chapter) = chapter {
         let stances = chapters_repo::get_stances(&st.db, chapter.id).await?;
@@ -378,13 +396,18 @@ struct ChapterWithDetailsResp {
 
 async fn close_chapter(
     State(st): State<ChaptersState>,
+    auth_user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<serde_json::Value>> {
-    tracing::info!(chapter_id = %id, "POST /chapters/{id}/close - Closing chapter");
+    tracing::info!(chapter_id = %id, user_id = %auth_user.user_id, "POST /chapters/{id}/close - Closing chapter");
     
     let chapter = chapters_repo::get_chapter(&st.db, id)
         .await?
         .ok_or(AppError::NotFound)?;
+
+    if chapter.user_id != auth_user.user_id {
+        return Err(AppError::NotFound);
+    }
 
     if chapter.state == ChapterState::Ended {
         return Err(AppError::BadRequest("chapter already ended".into()));
